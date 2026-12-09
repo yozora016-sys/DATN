@@ -1,0 +1,5 @@
+board:
+  name: datn_mouse
+  full_name: DATN wireless mouse (nRF54L15)
+  socs:
+    - name: nrf54l15

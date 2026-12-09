@@ -1,0 +1,16 @@
+&spi00 {
+	paw3395: paw3395@0 {
+		compatible = "datn,spi-dev";
+		reg = <0>;
+		spi-max-frequency = <4000000>;
+		irq-gpios = <&gpio1 7 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		reset-gpios = <&gpio2 0 GPIO_ACTIVE_LOW>;
+	};
+
+	lis2dh12: lis2dh12@1 {
+		compatible = "datn,spi-dev";
+		reg = <1>;
+		spi-max-frequency = <4000000>;
+		irq-gpios = <&gpio1 8 GPIO_ACTIVE_HIGH>;
+	};
+};

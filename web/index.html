@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chuột DATN: cấu hình và cập nhật firmware</title>
+<script>
+  // Đặt theme trước khi vẽ trang để không bị nháy màu
+  document.documentElement.dataset.theme = localStorage.getItem('theme') ||
+    (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f3ef; --surface: #ffffff; --text: #1c1d1a; --muted: #5c5f57; --line: #d9d7cf;
+    --accent: #1d6b45; --on-accent: #ffffff; --accent-soft: #e3efe7; --danger: #b3261e;
+    --r-sm: 6px; --r-lg: 10px;
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #141513; --surface: #1d1f1c; --text: #ecebe6; --muted: #a3a59c; --line: #34372f;
+    --accent: #5fbf8a; --on-accent: #0e1a12; --accent-soft: #243a2c; --danger: #ff8a80;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  }
+  [hidden] { display: none !important; }
+  h1, h2, h3 { margin: 0; line-height: 1.25; }
+  h1 { font-size: 18px; }
+  h2 { font-size: 17px; }
+  p { margin: 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* Thanh trên cùng: tên sản phẩm + thiết bị đang mở */
+  .bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    max-width: 1080px; margin: 0 auto; padding: 16px 20px;
+  }
+  .bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .dev-name { font-size: 13px; color: var(--muted); }
+
+  main {
+    max-width: 1080px; margin: 0 auto; padding: 0 20px 40px;
+    display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "status" "config" "ota";
+  }
+  @media (min-width: 900px) {
+    main { grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto 1fr; grid-template-areas: "config status" "config ota"; align-items: start; }
+    main:has(#statusPanel[hidden]) { grid-template-rows: auto; grid-template-areas: "config ota"; }
+  }
+  #configPanel { grid-area: config; }
+  #statusPanel { grid-area: status; }
+  #otaPanel { grid-area: ota; }
+
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 20px; }
+  .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
+
+  /* Nút: một kiểu chính (màu nhấn), một kiểu phụ (viền), một kiểu chữ */
+  button, select, input[type="file"], input[type="radio"], label[for], .seg label { cursor: pointer; }
+  button {
+    font: inherit; min-height: 44px; padding: 0 16px; border-radius: var(--r-sm);
+    border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  }
+  button:hover { border-color: var(--muted); }
+  button:active { transform: translateY(1px); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
+  button.link { border-color: transparent; background: none; text-decoration: underline; padding: 0 8px; }
+  button:disabled, input:disabled, select:disabled { cursor: not-allowed; opacity: .5; transform: none; filter: none; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+  input[type="number"], select {
+    font: inherit; min-height: 44px; padding: 0 10px; border-radius: var(--r-sm);
+    border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  }
+  input[type="number"] { width: 110px; font-variant-numeric: tabular-nums; }
+  input[aria-invalid="true"] { border-color: var(--danger); }
+  .unit { color: var(--muted); font-size: 13px; margin-left: 6px; }
+  .field-error { color: var(--danger); font-size: 13px; }
+
+  fieldset { border: 0; padding: 0; margin: 0 0 24px; min-width: 0; }
+  legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+  .hint { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+
+  /* Mức DPI: hàng radio + ô số */
+  .dpi-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+  .dpi-row label { min-width: 120px; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+  .dpi-row input[type="radio"] { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+
+  /* Nhóm chọn dạng đoạn (polling rate, LOD) */
+  .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
+  .seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .seg label { min-height: 44px; min-width: 64px; display: grid; place-items: center; padding: 0 12px; border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .seg label:first-of-type { border-left: 0; }
+  .seg label:hover { background: var(--bg); }
+  .seg input:checked + label { background: var(--accent-soft); color: var(--text); font-weight: 600; box-shadow: inset 0 -3px 0 var(--accent); }
+  .seg input:focus-visible + label { outline: 2px solid var(--text); outline-offset: -2px; }
+  .seg input:disabled + label { cursor: not-allowed; opacity: .5; }
+
+  .two-col { display: grid; gap: 0 32px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 600px) { .two-col { grid-template-columns: auto 1fr; } }
+
+  /* Gán nút: sơ đồ chuột + 3 ô chọn */
+  .mapping { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; }
+  .mouse-svg { width: 96px; height: 144px; flex: none; }
+  .mouse-svg path, .mouse-svg rect { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
+  .mouse-svg .hl { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.5; }
+  .map-rows { display: grid; gap: 10px; }
+  .map-row { display: flex; align-items: center; gap: 12px; }
+  .map-row label { min-width: 80px; }
+
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .dirty { font-size: 13px; color: var(--muted); margin-right: auto; }
+
+  /* Trạng thái trống / đang tải / lỗi */
+  .state { display: grid; gap: 12px; justify-items: start; }
+  .state ol { margin: 0; padding-left: 20px; }
+  .state li + li { margin-top: 4px; }
+  .msg-error { color: var(--danger); }
+
+  /* Bảng số đo kiểu đồng hồ */
+  .readouts { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; }
+  .readouts dt { color: var(--muted); }
+  .readouts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .readouts dd .unit { font-weight: 400; }
+  .marker { display: inline-block; width: 8px; height: 8px; margin-right: 6px; vertical-align: 1px; background: var(--muted); }
+  .marker.up { background: var(--accent); }
+
+  .ota-file { display: grid; gap: 6px; margin: 12px 0; }
+  .ota-file input { font: inherit; max-width: 100%; color: var(--muted); }
+  .ota-file input::file-selector-button {
+    font: inherit; min-height: 44px; padding: 0 16px; margin-right: 10px; cursor: pointer;
+    border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--text);
+  }
+  .ota-file input::file-selector-button:hover { border-color: var(--muted); }
+  progress { width: 100%; height: 8px; accent-color: var(--accent); }
+
+  footer { max-width: 1080px; margin: 0 auto; padding: 0 20px 32px; }
+  summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--muted); }
+  #log { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px; max-height: 200px; overflow: auto; font: 12px/1.5 Consolas, monospace; white-space: pre-wrap; margin: 0; }
+
+  @media (prefers-reduced-motion: reduce) { button:active { transform: none; } }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div>
+    <h1>Chuột DATN</h1>
+    <p class="small muted">Cấu hình và cập nhật firmware</p>
+  </div>
+  <div class="bar-actions">
+    <span class="dev-name" id="devName"></span>
+    <button id="disconnect" hidden>Ngắt kết nối</button>
+    <button id="theme" aria-pressed="false">Giao diện tối</button>
+  </div>
+</header>
+
+<main>
+  <section class="panel" id="configPanel" aria-labelledby="configTitle">
+    <!-- Chưa kết nối -->
+    <div class="state" id="viewIdle">
+      <h2 id="configTitle">Kết nối chuột để cấu hình</h2>
+      <ol>
+        <li><strong>2.4G:</strong> cắm dongle vào máy, bấm nút bên dưới rồi chọn "DATN Wireless Mouse Receiver".</li>
+        <li><strong>BLE:</strong> ghép đôi chuột với máy trong cài đặt Bluetooth trước, rồi chọn "DATN Mouse".</li>
+      </ol>
+      <p class="msg-error" id="hidUnsupported" hidden>Trình duyệt này không có WebHID. Hãy mở trang bằng Chrome hoặc Edge trên máy tính, qua localhost hoặc https.</p>
+      <button class="primary" id="connect">Chọn thiết bị</button>
+    </div>
+
+    <!-- Đang đọc -->
+    <div class="state" id="viewLoading" hidden aria-live="polite">
+      <h2>Đang đọc cấu hình từ chuột</h2>
+      <p class="muted">Ở chế độ 2.4G, lệnh đi qua dongle nên có thể mất khoảng một giây.</p>
+    </div>
+
+    <!-- Dongle có nhưng chuột không trả lời -->
+    <div class="state" id="viewLinkDown" hidden>
+      <h2>Dongle đã sẵn sàng, chưa thấy chuột</h2>
+      <p class="muted">Di chuột hoặc bấm một nút để đánh thức. Trang tự kiểm tra lại mỗi 2 giây. Nếu chuột chưa từng ghép với dongle này: rút dongle cắm lại, rồi giữ PHẢI + GIỮA trên chuột 3 giây trong vòng 60 giây.</p>
+    </div>
+
+    <!-- Lỗi -->
+    <div class="state" id="viewError" hidden>
+      <h2>Không đọc được cấu hình</h2>
+      <p class="msg-error" id="errorText"></p>
+      <button id="retry">Đọc lại</button>
+    </div>
+
+    <!-- Form cấu hình -->
+    <form id="viewForm" hidden novalidate>
+      <div class="panel-head">
+        <h2>Cấu hình</h2>
+        <span class="small muted">Lưu thẳng vào flash của chuột, rút pin không mất</span>
+      </div>
+
+      <fieldset>
+        <legend>Mức DPI</legend>
+        <p class="hint">Chọn mức đang dùng. Trên chuột, giữ TRÁI + GIỮA 1 giây để chuyển mức. Khoảng 50 đến 26000, bước 50.</p>
+        <div id="dpiRows"></div>
+      </fieldset>
+
+      <fieldset id="pollSet">
+        <legend>Polling rate</legend>
+        <p class="hint" id="pollHint">Số lần chuột gửi dữ liệu mỗi giây qua dongle.</p>
+        <div class="seg" id="pollSeg"></div>
+      </fieldset>
+
+      <div class="two-col">
+        <fieldset>
+          <legend><label for="deb">Debounce</label></legend>
+          <p class="hint">Thời gian bỏ qua rung tiếp điểm sau mỗi lần bấm.</p>
+          <input type="number" id="deb" min="1" max="30" step="1" inputmode="numeric" aria-describedby="debErr"><span class="unit">ms</span>
+          <p class="field-error" id="debErr"></p>
+        </fieldset>
+        <fieldset>
+          <legend>Lift-off distance</legend>
+          <p class="hint">Nhấc chuột cao hơn mức này thì cảm biến ngừng đọc.</p>
+          <div class="seg" id="lodSeg"></div>
+        </fieldset>
+      </div>
+
+      <fieldset>
+        <legend>Gán nút</legend>
+        <div class="mapping">
+          <svg class="mouse-svg" viewBox="0 0 120 180" aria-hidden="true">
+            <path d="M60 8C28 8 14 34 14 70v50c0 32 20 52 46 52s46-20 46-52V70C106 34 92 8 60 8Z"/>
+            <path id="part0" d="M58 10C31 12 16 36 16 70h42Z"/>
+            <path id="part1" d="M62 10c27 2 42 26 42 60H62Z"/>
+            <rect id="part2" x="53" y="24" width="14" height="30" rx="7"/>
+          </svg>
+          <div class="map-rows" id="mapRows"></div>
+        </div>
+      </fieldset>
+
+      <div class="actions">
+        <span class="dirty" id="dirty" role="status"></span>
+        <button type="button" class="link" id="resetDefault">Khôi phục mặc định</button>
+        <button type="button" id="revert" disabled>Hoàn tác</button>
+        <button type="submit" class="primary" id="save" disabled>Lưu vào chuột</button>
+      </div>
+    </form>
+  </section>
+
+  <aside class="panel" id="statusPanel" aria-labelledby="statusTitle" hidden>
+    <div class="panel-head">
+      <h2 id="statusTitle">Trạng thái</h2>
+      <span class="small muted">tự cập nhật mỗi 2 giây</span>
+    </div>
+    <dl class="readouts" id="readouts"></dl>
+  </aside>
+
+  <section class="panel" id="otaPanel" aria-labelledby="otaTitle">
+    <h2 id="otaTitle">Cập nhật firmware</h2>
+    <p class="small muted" style="margin-top:8px">Qua BLE. Chuột phải ở chế độ BLE và đã ghép đôi với máy này. Ảnh không có chữ ký đúng sẽ bị MCUboot từ chối.</p>
+    <div class="ota-file">
+      <label for="fw">File <code>zephyr.signed.bin</code> (trong <code>build/mouse/zephyr/</code>)</label>
+      <input type="file" id="fw" accept=".bin">
+    </div>
+    <p class="msg-error small" id="btUnsupported" hidden>Trình duyệt này không có Web Bluetooth. Hãy dùng Chrome hoặc Edge trên máy tính.</p>
+    <button id="ota" disabled>Nạp firmware qua BLE</button>
+    <div id="otaProgressWrap" hidden style="margin-top:12px">
+      <progress id="otaProg" value="0" max="1" aria-labelledby="otaText"></progress>
+      <p class="small num" id="otaText" aria-live="polite"></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <details>
+    <summary>Nhật ký kỹ thuật</summary>
+    <pre id="log"></pre>
+  </details>
+</footer>
+
+<script>
+// ===== Giao thức: phải khớp với firmware/common/mouse_proto.h (web/selftest.js kiểm tra phần này) =====
+const REPORT_ID_CONFIG = 2, REPORT_LEN = 31;
+const CMD = { GET_CONFIG: 1, SET_CONFIG: 2, RESET_DEFAULT: 3, GET_STATUS: 4 };
+const ST = { OK: 0, BUSY: 1, ERROR: 2, NO_LINK: 3 };
+const ST_TEXT = ['OK', 'đang chờ', 'chuột báo lỗi (giá trị không hợp lệ hoặc ghi flash thất bại)', 'chuột không kết nối với dongle'];
+const BTN_FUNCS = ['Không làm gì', 'Chuột trái', 'Chuột phải', 'Chuột giữa', 'Back', 'Forward'];
+const BTN_NAMES = ['Nút trái', 'Nút phải', 'Nút giữa'];
+const POLL_RATES = [125, 250, 500, 1000];
+const $ = id => document.getElementById(id);
+
+// struct mouse_config (packed, little endian)
+function unpackConfig(d) {
+  return {
+    dpi: [0, 1, 2, 3].map(i => d.getUint16(i * 2, true)),
+    dpiIdx: d.getUint8(8), poll: d.getUint16(9, true),
+    btnMap: [d.getUint8(11), d.getUint8(12), d.getUint8(13)],
+    debounce: d.getUint8(14), lod: d.getUint8(15),
+  };
+}
+function packConfig(c) {
+  const d = new DataView(new ArrayBuffer(16));
+  c.dpi.forEach((v, i) => d.setUint16(i * 2, v, true));
+  d.setUint8(8, c.dpiIdx); d.setUint16(9, c.poll, true);
+  c.btnMap.forEach((v, i) => d.setUint8(11 + i, v));
+  d.setUint8(14, c.debounce); d.setUint8(15, c.lod);
+  return new Uint8Array(d.buffer);
+}
+
+// CBOR tối thiểu cho MCUmgr SMP: map / text / uint / bytes / bool
+function cborEncode(v) {
+  const out = [];
+  const head = (major, n) => {
+    if (n < 24) out.push(major << 5 | n);
+    else if (n < 256) out.push(major << 5 | 24, n);
+    else if (n < 65536) out.push(major << 5 | 25, n >> 8, n & 255);
+    else out.push(major << 5 | 26, n >>> 24, n >> 16 & 255, n >> 8 & 255, n & 255);
+  };
+  const enc = x => {
+    if (typeof x === 'boolean') out.push(x ? 0xF5 : 0xF4);
+    else if (typeof x === 'number') head(0, x);
+    else if (typeof x === 'string') { const b = new TextEncoder().encode(x); head(3, b.length); out.push(...b); }
+    else if (x instanceof Uint8Array) { head(2, x.length); for (const b of x) out.push(b); }
+    else { const k = Object.keys(x); head(5, k.length); k.forEach(key => { enc(key); enc(x[key]); }); }
+  };
+  enc(v);
+  return new Uint8Array(out);
+}
+function cborDecode(buf) {
+  let i = 0;
+  const num = ai => {
+    if (ai < 24) return ai;
+    const n = [1, 2, 4, 8][ai - 24]; let v = 0;
+    for (let k = 0; k < n; k++) v = v * 256 + buf[i++];
+    return v;
+  };
+  const dec = () => {
+    const ib = buf[i++], major = ib >> 5, ai = ib & 31;
+    if (major === 7) return ai === 21 ? true : ai === 20 ? false : null;
+    const n = num(ai);
+    switch (major) {
+      case 0: return n;
+      case 1: return -1 - n;
+      case 2: i += n; return buf.slice(i - n, i);
+      case 3: i += n; return new TextDecoder().decode(buf.slice(i - n, i));
+      case 4: return Array.from({ length: n }, dec);
+      case 5: { const o = {}; for (let k = 0; k < n; k++) { const key = dec(); o[key] = dec(); } return o; }
+    }
+  };
+  return dec();
+}
+
+// Lấy hash của ảnh từ vùng TLV của MCUboot (cần cho lệnh "test image")
+function imageHash(bin) {
+  const d = new DataView(bin.buffer);
+  if (d.getUint32(0, true) !== 0x96f3b83d) throw new Error('File không phải ảnh MCUboot đã ký');
+  let off = d.getUint16(8, true) + d.getUint32(12, true);
+  if (d.getUint16(off, true) === 0x6908) off += d.getUint16(off + 2, true); // bỏ TLV được bảo vệ
+  if (d.getUint16(off, true) !== 0x6907) throw new Error('Không tìm thấy vùng TLV trong ảnh');
+  const end = off + d.getUint16(off + 2, true);
+  for (off += 4; off < end;) {
+    const type = d.getUint8(off), len = d.getUint16(off + 2, true);
+    if (type >= 0x10 && type <= 0x12) return bin.slice(off + 4, off + 4 + len); // SHA256/384/512
+    off += 4 + len;
+  }
+  throw new Error('Ảnh không có TLV hash');
+}
+
+const SMP_SVC = '8d53dc1d-1db7-4cd3-868b-8a527460aa84';
+const SMP_CHR = 'da2e7828-fbce-4e01-ae9e-261174997c48';
+
+class Smp {
+  async connect() {
+    const dev = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'DATN' }], optionalServices: [SMP_SVC] });
+    this.gatt = await dev.gatt.connect();
+    this.chr = await (await this.gatt.getPrimaryService(SMP_SVC)).getCharacteristic(SMP_CHR);
+    this.rx = new Uint8Array(0); this.seq = 0; this.mtu = 240;
+    this.chr.addEventListener('characteristicvaluechanged', e => {
+      const v = new Uint8Array(e.target.value.buffer);
+      const all = new Uint8Array(this.rx.length + v.length); all.set(this.rx); all.set(v, this.rx.length);
+      this.rx = all;
+      if (all.length >= 8 && all.length >= 8 + (all[2] << 8 | all[3])) {
+        this.rx = new Uint8Array(0);
+        this.resolve?.(cborDecode(all.slice(8)));
+      }
+    });
+    await this.chr.startNotifications();
+  }
+  async request(op, group, id, body) {
+    const payload = cborEncode(body);
+    const frame = new Uint8Array(8 + payload.length);
+    frame.set([op, 0, payload.length >> 8, payload.length & 255, group >> 8, group & 255, this.seq++ & 255, id]);
+    frame.set(payload, 8);
+    const rsp = new Promise((res, rej) => { this.resolve = res; setTimeout(() => rej(new Error('chuột không trả lời lệnh SMP')), 5000); });
+    for (let o = 0; o < frame.length;) {
+      try { await this.chr.writeValueWithoutResponse(frame.slice(o, o + this.mtu)); o += this.mtu; }
+      catch (e) { if (this.mtu === 20) throw e; this.mtu = 20; } // MTU nhỏ: chia mảnh 20 byte
+    }
+    const r = await rsp;
+    if (r.rc) throw new Error('SMP trả mã lỗi ' + r.rc);
+    return r;
+  }
+}
+</script>
+
+<script>
+// ===== Giao diện =====
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const log = msg => { const el = $('log'); el.textContent += new Date().toLocaleTimeString() + '  ' + msg + '\n'; el.scrollTop = 1e9; };
+
+let dev = null;          // HIDDevice đang mở
+let deviceCfg = null;    // cấu hình đọc được từ chuột lần gần nhất
+let status = null;
+let pollTimer = null;
+let chain = Promise.resolve();
+
+// Một lệnh feature report tại một thời điểm, nếu không trả lời của lệnh này sẽ lẫn vào lệnh kia
+function serial(fn) {
+  const p = chain.then(fn);
+  chain = p.catch(() => {});
+  return p;
+}
+
+function command(cmd, payload = []) {
+  return serial(async () => {
+    const out = new Uint8Array(REPORT_LEN);
+    out[0] = cmd; out.set(payload, 1);
+    await dev.sendFeatureReport(REPORT_ID_CONFIG, out);
+    for (let t = 0; t < 75; t++) { // tối đa ~1.5 s: ở 2.4G phải chờ chuột trả lời qua ESB
+      const dv = await dev.receiveFeatureReport(REPORT_ID_CONFIG);
+      let b = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+      if (b.length === REPORT_LEN + 1) b = b.subarray(1); // bỏ byte report ID
+      if (b[0] === cmd && b[1] !== ST.BUSY) {
+        if (b[1] !== ST.OK) throw Object.assign(new Error(ST_TEXT[b[1]] || 'mã lỗi ' + b[1]), { status: b[1] });
+        return new DataView(b.buffer, b.byteOffset + 2, b.length - 2);
+      }
+      await sleep(20);
+    }
+    throw new Error('chuột không trả lời trong 1,5 giây');
+  });
+}
+
+function show(view) {
+  for (const v of ['viewIdle', 'viewLoading', 'viewLinkDown', 'viewError', 'viewForm']) $(v).hidden = v !== view;
+}
+
+// ---------- Trạng thái ----------
+function renderStatus(s) {
+  const ble = s.mode === 1;
+  const rows = [
+    ['Liên kết', `<span class="marker${s.link ? ' up' : ''}" aria-hidden="true"></span>${s.link ? 'Đã kết nối' : 'Mất kết nối'}`],
+    ['Chế độ', ble ? 'BLE' : '2.4G qua dongle'],
+    ['Pin', s.batt === 255 ? '<span class="muted">chưa đo</span>' : `${s.batt}<span class="unit">%</span>`],
+    // mất liên kết thì dongle vẫn giữ số cũ, không hiện để khỏi bị hiểu là số đo hiện tại
+    ['RSSI', s.link && s.rssi ? `${s.rssi}<span class="unit">dBm</span>` : '<span class="muted">không có</span>'],
+    ['Truyền lại', ble ? '<span class="muted">chỉ 2.4G</span>' : s.link ? `${s.loss}<span class="unit">%</span>` : '<span class="muted">không có</span>'],
+    ['Kênh', ble ? '<span class="muted">chỉ 2.4G</span>' : `${2400 + s.ch}<span class="unit">MHz</span>`],
+    ['Firmware', 'v' + s.fw],
+  ];
+  $('readouts').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  $('statusPanel').hidden = false;
+}
+
+async function readStatus() {
+  const d = await command(CMD.GET_STATUS);
+  status = { link: d.getUint8(0), mode: d.getUint8(1), batt: d.getUint8(2), rssi: d.getInt8(3),
+             loss: d.getUint8(4), ch: d.getUint8(5), fw: d.getUint8(6) };
+  renderStatus(status);
+  return status;
+}
+
+// ---------- Form ----------
+function renderForm(c) {
+  $('dpiRows').innerHTML = c.dpi.map((v, i) => `
+    <div class="dpi-row">
+      <label><input type="radio" name="dpiIdx" value="${i}" ${i === c.dpiIdx ? 'checked' : ''}> Mức ${i + 1}</label>
+      <span><input type="number" class="dpi" min="50" max="26000" step="50" inputmode="numeric" value="${v}"
+        aria-label="DPI mức ${i + 1}" aria-describedby="dpiErr${i}"><span class="unit">CPI</span></span>
+      <span class="field-error" id="dpiErr${i}"></span>
+    </div>`).join('');
+  $('pollSeg').innerHTML = POLL_RATES.map(r => `
+    <input type="radio" name="poll" id="poll${r}" value="${r}" ${r === c.poll ? 'checked' : ''}><label for="poll${r}">${r} Hz</label>`).join('');
+  $('lodSeg').innerHTML = [1, 2].map(m => `
+    <input type="radio" name="lod" id="lod${m}" value="${m}" ${m === c.lod ? 'checked' : ''}><label for="lod${m}">${m} mm</label>`).join('');
+  $('deb').value = c.debounce;
+  $('mapRows').innerHTML = BTN_NAMES.map((n, i) => `
+    <div class="map-row" data-part="${i}">
+      <label for="map${i}">${n}</label>
+      <select id="map${i}" class="map">${BTN_FUNCS.map((f, j) => `<option value="${j}" ${j === c.btnMap[i] ? 'selected' : ''}>${f}</option>`).join('')}</select>
+    </div>`).join('');
+
+  const ble = status?.mode === 1;
+  for (const el of $('pollSeg').querySelectorAll('input')) el.disabled = ble;
+  $('pollHint').textContent = ble
+    ? 'Ở BLE, tốc độ do máy tính quyết định qua khoảng kết nối, nên mục này chỉ dùng khi chạy 2.4G.'
+    : 'Số lần chuột gửi dữ liệu mỗi giây qua dongle.';
+  updateDirty();
+}
+
+// Đọc form; trả về null nếu có ô sai và ghi lỗi cạnh ô đó
+function readForm() {
+  let ok = true;
+  const dpi = [...document.querySelectorAll('.dpi')].map((el, i) => {
+    const v = Number(el.value), bad = !Number.isInteger(v) || v < 50 || v > 26000 || v % 50;
+    el.setAttribute('aria-invalid', bad);
+    $('dpiErr' + i).textContent = bad ? 'Cần số từ 50 đến 26000, chia hết cho 50' : '';
+    ok &&= !bad;
+    return v;
+  });
+  const deb = Number($('deb').value), debBad = !Number.isInteger(deb) || deb < 1 || deb > 30;
+  $('deb').setAttribute('aria-invalid', debBad);
+  $('debErr').textContent = debBad ? 'Cần số nguyên từ 1 đến 30' : '';
+  if (!ok || debBad) return null;
+  return {
+    dpi, dpiIdx: +document.querySelector('input[name=dpiIdx]:checked').value,
+    poll: +document.querySelector('input[name=poll]:checked').value,
+    btnMap: [...document.querySelectorAll('.map')].map(e => +e.value),
+    debounce: deb, lod: +document.querySelector('input[name=lod]:checked').value,
+  };
+}
+
+function updateDirty() {
+  const c = readForm();
+  const dirty = c && JSON.stringify(c) !== JSON.stringify(deviceCfg);
+  $('save').disabled = !dirty;
+  $('revert').disabled = !!c && !dirty; // có thay đổi hoặc ô sai thì cho hoàn tác
+  $('dirty').textContent = !c ? 'Có ô chưa hợp lệ' : dirty ? 'Có thay đổi chưa lưu' : 'Khớp với cấu hình trên chuột';
+}
+
+async function loadConfig() {
+  show('viewLoading');
+  try {
+    const s = await readStatus();
+    if (!s.link) { show('viewLinkDown'); return; }
+    deviceCfg = unpackConfig(await command(CMD.GET_CONFIG));
+    renderForm(deviceCfg);
+    show('viewForm');
+  } catch (e) {
+    if (e.status === ST.NO_LINK) { show('viewLinkDown'); return; }
+    $('errorText').textContent = 'Lỗi: ' + e.message.replace(/\.$/, '') + '.';
+    show('viewError');
+    log('Đọc cấu hình lỗi: ' + e.message);
+  }
+}
+
+async function saveWith(cmd, payload, doneText) {
+  $('save').disabled = $('revert').disabled = $('resetDefault').disabled = true;
+  $('dirty').textContent = 'Đang ghi vào chuột';
+  try {
+    deviceCfg = unpackConfig(await command(cmd, payload));
+    renderForm(deviceCfg);
+    $('dirty').textContent = doneText;
+    log(doneText);
+  } catch (e) {
+    $('dirty').textContent = 'Chưa lưu được: ' + e.message;
+    log('Lưu lỗi: ' + e.message);
+    $('save').disabled = false;
+  } finally {
+    $('resetDefault').disabled = false;
+  }
+}
+
+// ---------- Kết nối ----------
+async function openDevice(d) {
+  dev = d;
+  if (!dev.opened) await dev.open();
+  $('devName').textContent = dev.productName;
+  $('disconnect').hidden = false;
+  log('Đã mở ' + dev.productName);
+  await loadConfig();
+  clearInterval(pollTimer);
+  pollTimer = setInterval(pollStatus, 2000);
+}
+
+async function pollStatus() {
+  if (!dev || document.hidden || !$('viewLoading').hidden) return;
+  try {
+    const s = await readStatus();
+    if (s.link && !$('viewLinkDown').hidden) loadConfig(); // chuột vừa thức dậy
+    else if (!s.link && !$('viewForm').hidden) show('viewLinkDown');
+  } catch (e) { log('Đọc trạng thái lỗi: ' + e.message); }
+}
+
+function closeDevice() {
+  clearInterval(pollTimer);
+  dev?.close().catch(() => {});
+  dev = deviceCfg = status = null;
+  $('devName').textContent = '';
+  $('disconnect').hidden = true;
+  $('statusPanel').hidden = true;
+  show('viewIdle');
+}
+
+// ---------- OTA ----------
+async function runOta() {
+  const f = $('fw').files[0];
+  const text = $('otaText');
+  $('ota').disabled = true;
+  $('otaProgressWrap').hidden = false;
+  $('otaProg').value = 0;
+  let smp;
+  try {
+    const bin = new Uint8Array(await f.arrayBuffer());
+    const hash = imageHash(bin);
+    text.textContent = 'Đang kết nối BLE với chuột';
+    smp = new Smp();
+    await smp.connect();
+    const CHUNK = 384;
+    for (let off = 0; off < bin.length;) {
+      const body = { image: 0, off, data: bin.slice(off, off + CHUNK) };
+      if (off === 0) body.len = bin.length;
+      off = (await smp.request(2, 1, 1, body)).off;           // group IMAGE, id UPLOAD
+      $('otaProg').value = off / bin.length;
+      text.textContent = `Đã nạp ${Math.round(off / 1024)} / ${Math.round(bin.length / 1024)} KB`;
+    }
+    await smp.request(2, 1, 0, { hash, confirm: false });     // chạy thử; firmware tự xác nhận khi khởi động được
+    text.textContent = 'Nạp xong. Chuột đang khởi động lại với firmware mới. Nếu firmware mới không chạy được, MCUboot tự quay về bản cũ.';
+    log('OTA xong ' + bin.length + ' byte');
+    await smp.request(2, 0, 5, {}).catch(() => {});           // group OS, id RESET
+  } catch (e) {
+    text.innerHTML = '';
+    text.append(Object.assign(document.createElement('span'), { className: 'msg-error', textContent: 'Không nạp được: ' + e.message.replace(/\.$/, '') + '. Kiểm tra chuột đang ở chế độ BLE và ở gần máy, rồi bấm nạp lại.' }));
+    log('OTA lỗi: ' + e.message);
+    smp?.gatt?.disconnect();
+  } finally {
+    $('ota').disabled = !$('fw').files.length;
+  }
+}
+
+// ---------- Gắn sự kiện ----------
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  $('theme').setAttribute('aria-pressed', t === 'dark');
+  $('theme').textContent = t === 'dark' ? 'Giao diện sáng' : 'Giao diện tối';
+}
+setTheme(document.documentElement.dataset.theme); // chưa bấm chọn thì theo hệ điều hành, không lưu
+$('theme').onclick = () => {
+  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  localStorage.setItem('theme', t);
+  setTheme(t);
+};
+
+if (!('hid' in navigator)) { $('hidUnsupported').hidden = false; $('connect').disabled = true; }
+if (!('bluetooth' in navigator)) { $('btUnsupported').hidden = false; $('fw').disabled = true; }
+
+$('connect').onclick = async () => {
+  try {
+    const [d] = await navigator.hid.requestDevice({ filters: [{ usagePage: 0xFF00, usage: 0x01 }] });
+    if (d) await openDevice(d);
+  } catch (e) { log('Kết nối lỗi: ' + e.message); }
+};
+$('disconnect').onclick = closeDevice;
+$('retry').onclick = loadConfig;
+navigator.hid?.addEventListener('disconnect', e => { if (e.device === dev) { log('Thiết bị đã rút ra'); closeDevice(); } });
+
+const form = $('viewForm');
+form.addEventListener('input', updateDirty);
+form.addEventListener('submit', e => {
+  e.preventDefault();
+  const c = readForm();
+  if (c) saveWith(CMD.SET_CONFIG, packConfig(c), 'Đã lưu vào chuột');
+});
+$('revert').onclick = () => renderForm(deviceCfg);
+$('resetDefault').onclick = () => {
+  if (confirm('Đưa toàn bộ cấu hình của chuột về mặc định và lưu luôn vào flash?'))
+    saveWith(CMD.RESET_DEFAULT, [], 'Đã khôi phục cấu hình mặc định');
+};
+
+// Tô vùng nút tương ứng trên sơ đồ chuột khi rê hoặc focus vào ô chọn
+for (const ev of ['focusin', 'mouseover']) $('mapRows').addEventListener(ev, e => {
+  const row = e.target.closest('.map-row');
+  for (let i = 0; i < 3; i++) $('part' + i).classList.toggle('hl', row?.dataset.part === String(i));
+});
+for (const ev of ['focusout', 'mouseleave']) $('mapRows').addEventListener(ev, () => {
+  for (let i = 0; i < 3; i++) $('part' + i).classList.remove('hl');
+});
+
+$('fw').onchange = () => { $('ota').disabled = !$('fw').files.length; };
+$('ota').onclick = runOta;
+</script>
+</body>
+</html>

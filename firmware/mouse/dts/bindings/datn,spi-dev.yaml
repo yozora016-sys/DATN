@@ -1,0 +1,13 @@
+description: Thiết bị SPI đọc thanh ghi trực tiếp trong app (PAW3395, LIS2DH12)
+
+compatible: "datn,spi-dev"
+
+include: spi-device.yaml
+
+properties:
+  irq-gpios:
+    type: phandle-array
+    description: Chân ngắt (MOTION hoặc INT1)
+  reset-gpios:
+    type: phandle-array
+    description: Chân reset (NRESET của PAW3395)

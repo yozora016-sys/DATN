@@ -1,0 +1,119 @@
+/*
+ * Board chuột nRF54L15 QFN48 (schematic NRF52840-MOUSE.PrjPcb, sheet 4).
+ */
+/dts-v1/;
+
+#include <nordic/nrf54l15_cpuapp.dtsi>
+
+/ {
+	compatible = "datn,datn-mouse";
+	model = "DATN wireless mouse nRF54L15";
+
+	chosen {
+		zephyr,code-partition = &slot0_partition;
+		zephyr,sram = &cpuapp_sram;
+		zephyr,flash-controller = &rram_controller;
+		zephyr,flash = &cpuapp_rram;
+	};
+
+	/* Chân dùng trực tiếp trong app (main.c đọc qua DT_PATH(zephyr_user)) */
+	zephyr,user {
+		/* thứ tự: TRÁI, PHẢI, GIỮA - active low, pull-up 10k + RC ngoài */
+		btn-gpios = <&gpio1 13 GPIO_ACTIVE_LOW>,
+			    <&gpio1 12 GPIO_ACTIVE_LOW>,
+			    <&gpio1 14 GPIO_ACTIVE_LOW>;
+		/* encoder A (ENC_1), B (ENC_2), pull-up 10k ngoài */
+		enc-gpios = <&gpio1 11 GPIO_ACTIVE_HIGH>,
+			    <&gpio1 10 GPIO_ACTIVE_HIGH>;
+		/* LED_R, LED_G active high */
+		led-gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>,
+			    <&gpio1 6 GPIO_ACTIVE_HIGH>;
+		/* VBAT qua cầu chia vào P1.04/AIN0 - CHƯA có trên mạch rev hiện tại */
+		io-channels = <&adc 0>;
+	};
+};
+
+&cpuapp_sram {
+	status = "okay";
+};
+
+/* Không có tụ tải ngoài: dùng tụ tải trong chip. Chỉnh theo CL của thạch anh đã mua. */
+&lfxo {
+	load-capacitors = "internal";
+	load-capacitance-femtofarad = <17000>;
+};
+
+&hfxo {
+	load-capacitors = "internal";
+	load-capacitance-femtofarad = <15000>;
+};
+
+&regulators {
+	status = "okay";
+};
+
+/* Có cuộn L2 4.7uH -> bật DCDC */
+&vregmain {
+	status = "okay";
+	regulator-initial-mode = <NRF5X_REG_MODE_DCDC>;
+};
+
+&grtc {
+	owned-channels = <0 1 2 3 4 5 6 7 8 9 10 11>;
+	child-owned-channels = <3 4 7 8 9 10 11>;
+	status = "okay";
+};
+
+&gpio0 { status = "okay"; };
+&gpio1 { status = "okay"; };
+&gpio2 { status = "okay"; };
+&gpiote20 { status = "okay"; };
+&gpiote30 { status = "okay"; };
+&radio { status = "okay"; };
+&temp { status = "okay"; };
+&clock { status = "okay"; };
+
+&pinctrl {
+	spi00_default: spi00_default {
+		group1 {
+			psels = <NRF_PSEL(SPIM_SCK, 2, 1)>,
+				<NRF_PSEL(SPIM_MOSI, 2, 2)>,
+				<NRF_PSEL(SPIM_MISO, 2, 4)>;
+		};
+	};
+
+	spi00_sleep: spi00_sleep {
+		group1 {
+			psels = <NRF_PSEL(SPIM_SCK, 2, 1)>,
+				<NRF_PSEL(SPIM_MOSI, 2, 2)>,
+				<NRF_PSEL(SPIM_MISO, 2, 4)>;
+			low-power-enable;
+		};
+	};
+};
+
+/* Bus SPI dùng chung: CS0 = PAW3395 (P2.05), CS1 = LIS2DH12 (P2.10) */
+&spi00 {
+	status = "okay";
+	cs-gpios = <&gpio2 5 GPIO_ACTIVE_LOW>, <&gpio2 10 GPIO_ACTIVE_LOW>;
+	pinctrl-0 = <&spi00_default>;
+	pinctrl-1 = <&spi00_sleep>;
+	pinctrl-names = "default", "sleep";
+};
+
+&adc {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1_4";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <NRF_SAADC_AIN0>; /* P1.04 */
+		zephyr,resolution = <12>;
+	};
+};
+
+#include <vendor/nordic/nrf54l15_cpuapp_partition.dtsi>
