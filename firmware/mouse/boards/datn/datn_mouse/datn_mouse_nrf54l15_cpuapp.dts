@@ -92,7 +92,7 @@
 	};
 };
 
-/* Bus SPI dùng chung: CS0 = PAW3395 (P2.05), CS1 = LIS2DH12 (P2.10) */
+/* Bus SPI dùng chung: CS0 = PAW3395 (P2.05), CS1 = LIS2DUX12 (P2.10) */
 &spi00 {
 	status = "okay";
 	cs-gpios = <&gpio2 5 GPIO_ACTIVE_LOW>, <&gpio2 10 GPIO_ACTIVE_LOW>;

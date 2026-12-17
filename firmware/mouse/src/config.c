@@ -94,6 +94,9 @@ void config_handle_cmd(const uint8_t *cmd, size_t len, uint8_t rsp[HID_CONFIG_RE
 	}
 	rsp[0] = cmd[0];
 	rsp[1] = CFG_ST_OK;
+	if (cmd[0] != CFG_CMD_GET_STATUS) { /* TEST-LOG: GET_STATUS 2 s/lần, bỏ qua cho đỡ rối */
+		LOG_INF("cfg cmd %u", cmd[0]);
+	}
 
 	switch (cmd[0]) {
 	case CFG_CMD_SET_CONFIG:
@@ -132,5 +135,6 @@ save:
 	if (config_save_cfg()) {
 		rsp[1] = CFG_ST_ERROR;
 	}
+	LOG_INF("cfg saved to flash, st %u", rsp[1]); /* TEST-LOG */
 	memcpy(&rsp[2], &cfg, sizeof(cfg));
 }

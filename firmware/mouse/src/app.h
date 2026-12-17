@@ -20,7 +20,7 @@ int config_save_esb_addr(const uint8_t addr[5]);
 void config_handle_cmd(const uint8_t *cmd, size_t len, uint8_t rsp[HID_CONFIG_REPORT_LEN],
 		       uint8_t loss_pct);
 
-/* sensor.c: PAW3395 + LIS2DH12 trên SPIM00 */
+/* sensor.c: PAW3395 + LIS2DUX12 trên SPIM00 */
 int paw_init(struct k_sem *motion_sem);
 int paw_set_dpi(uint16_t dpi);
 int paw_set_lod(uint8_t mm);

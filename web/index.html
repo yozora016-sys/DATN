@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chuột DATN: cấu hình và cập nhật firmware</title>
+<title>Chuột không dây nRF54L15: cấu hình và cập nhật firmware</title>
 <script>
   // Đặt theme trước khi vẽ trang để không bị nháy màu
   document.documentElement.dataset.theme = localStorage.getItem('theme') ||
@@ -149,8 +149,8 @@
 <body>
 <header class="bar">
   <div>
-    <h1>Chuột DATN</h1>
-    <p class="small muted">Cấu hình và cập nhật firmware</p>
+    <h1>Chuột không dây nRF54L15</h1>
+    <p class="small muted">Settings, status và firmware update qua trình duyệt</p>
   </div>
   <div class="bar-actions">
     <span class="dev-name" id="devName"></span>
@@ -163,10 +163,11 @@
   <section class="panel" id="configPanel" aria-labelledby="configTitle">
     <!-- Chưa kết nối -->
     <div class="state" id="viewIdle">
-      <h2 id="configTitle">Kết nối chuột để cấu hình</h2>
+      <h2 id="configTitle">Connect</h2>
+      <p>Bấm nút bên dưới. Hộp chọn của trình duyệt chỉ liệt kê chuột này, theo một trong hai đường:</p>
       <ol>
-        <li><strong>2.4G:</strong> cắm dongle vào máy, bấm nút bên dưới rồi chọn "DATN Wireless Mouse Receiver".</li>
-        <li><strong>BLE:</strong> ghép đôi chuột với máy trong cài đặt Bluetooth trước, rồi chọn "DATN Mouse".</li>
+        <li><strong>2.4 GHz:</strong> cắm dongle, chọn dòng "DATN Wireless Mouse Receiver".</li>
+        <li><strong>Bluetooth LE:</strong> ghép đôi chuột trong cài đặt Bluetooth của máy trước, rồi chọn dòng "DATN Mouse".</li>
       </ol>
       <p class="msg-error" id="hidUnsupported" hidden>Trình duyệt này không có WebHID. Hãy mở trang bằng Chrome hoặc Edge trên máy tính, qua localhost hoặc https.</p>
       <button class="primary" id="connect">Chọn thiết bị</button>
@@ -174,19 +175,20 @@
 
     <!-- Đang đọc -->
     <div class="state" id="viewLoading" hidden aria-live="polite">
-      <h2>Đang đọc cấu hình từ chuột</h2>
-      <p class="muted">Ở chế độ 2.4G, lệnh đi qua dongle nên có thể mất khoảng một giây.</p>
+      <h2>Đang đọc settings từ chuột</h2>
+      <p class="muted">Ở 2.4 GHz lệnh đi qua dongle rồi mới tới chuột, có thể mất khoảng một giây.</p>
     </div>
 
     <!-- Dongle có nhưng chuột không trả lời -->
     <div class="state" id="viewLinkDown" hidden>
       <h2>Dongle đã sẵn sàng, chưa thấy chuột</h2>
-      <p class="muted">Di chuột hoặc bấm một nút để đánh thức. Trang tự kiểm tra lại mỗi 2 giây. Nếu chuột chưa từng ghép với dongle này: rút dongle cắm lại, rồi giữ PHẢI + GIỮA trên chuột 3 giây trong vòng 60 giây.</p>
+      <p class="muted">Di chuột hoặc bấm một nút để đánh thức, trang tự kiểm tra lại mỗi 2 giây.</p>
+      <p class="muted">Chuột chưa từng ghép với dongle này: rút dongle cắm lại, rồi trong vòng 60 giây giữ nút phải + nút giữa trên chuột 3 giây.</p>
     </div>
 
     <!-- Lỗi -->
     <div class="state" id="viewError" hidden>
-      <h2>Không đọc được cấu hình</h2>
+      <h2>Không đọc được settings</h2>
       <p class="msg-error" id="errorText"></p>
       <button id="retry">Đọc lại</button>
     </div>
@@ -194,38 +196,39 @@
     <!-- Form cấu hình -->
     <form id="viewForm" hidden novalidate>
       <div class="panel-head">
-        <h2>Cấu hình</h2>
-        <span class="small muted">Lưu thẳng vào flash của chuột, rút pin không mất</span>
+        <h2>Settings</h2>
+        <span class="small muted">Lưu vào flash của chuột, rút pin không mất</span>
       </div>
 
       <fieldset>
-        <legend>Mức DPI</legend>
-        <p class="hint">Chọn mức đang dùng. Trên chuột, giữ TRÁI + GIỮA 1 giây để chuyển mức. Khoảng 50 đến 26000, bước 50.</p>
+        <legend>DPI stages</legend>
+        <p class="hint">Chọn stage đang dùng. Trên chuột, giữ nút trái + nút giữa 1 giây để sang stage kế tiếp. Từ 50 đến 26000, bước 50.</p>
         <div id="dpiRows"></div>
       </fieldset>
 
       <fieldset id="pollSet">
         <legend>Polling rate</legend>
-        <p class="hint" id="pollHint">Số lần chuột gửi dữ liệu mỗi giây qua dongle.</p>
+        <p class="hint" id="pollHint">Số báo cáo chuột gửi mỗi giây qua dongle.</p>
         <div class="seg" id="pollSeg"></div>
       </fieldset>
 
       <div class="two-col">
         <fieldset>
-          <legend><label for="deb">Debounce</label></legend>
-          <p class="hint">Thời gian bỏ qua rung tiếp điểm sau mỗi lần bấm.</p>
+          <legend><label for="deb">Debounce time</label></legend>
+          <p class="hint">Bỏ qua rung tiếp điểm trong khoảng này sau mỗi lần bấm.</p>
           <input type="number" id="deb" min="1" max="30" step="1" inputmode="numeric" aria-describedby="debErr"><span class="unit">ms</span>
           <p class="field-error" id="debErr"></p>
         </fieldset>
         <fieldset>
-          <legend>Lift-off distance</legend>
+          <legend>Lift-off distance (LOD)</legend>
           <p class="hint">Nhấc chuột cao hơn mức này thì cảm biến ngừng đọc.</p>
           <div class="seg" id="lodSeg"></div>
         </fieldset>
       </div>
 
       <fieldset>
-        <legend>Gán nút</legend>
+        <legend>Button mapping</legend>
+        <p class="hint">Đổi chức năng có tác dụng ngay sau khi lưu, không cần khởi động lại chuột.</p>
         <div class="mapping">
           <svg class="mouse-svg" viewBox="0 0 120 180" aria-hidden="true">
             <path d="M60 8C28 8 14 34 14 70v50c0 32 20 52 46 52s46-20 46-52V70C106 34 92 8 60 8Z"/>
@@ -248,21 +251,20 @@
 
   <aside class="panel" id="statusPanel" aria-labelledby="statusTitle" hidden>
     <div class="panel-head">
-      <h2 id="statusTitle">Trạng thái</h2>
+      <h2 id="statusTitle">Status</h2>
       <span class="small muted">tự cập nhật mỗi 2 giây</span>
     </div>
     <dl class="readouts" id="readouts"></dl>
   </aside>
 
   <section class="panel" id="otaPanel" aria-labelledby="otaTitle">
-    <h2 id="otaTitle">Cập nhật firmware</h2>
-    <p class="small muted" style="margin-top:8px">Qua BLE. Chuột phải ở chế độ BLE và đã ghép đôi với máy này. Ảnh không có chữ ký đúng sẽ bị MCUboot từ chối.</p>
+    <h2 id="otaTitle">Firmware update</h2>
     <div class="ota-file">
-      <label for="fw">File <code>zephyr.signed.bin</code> (trong <code>build/mouse/zephyr/</code>)</label>
+      <label for="fw">File firmware (.bin)</label>
       <input type="file" id="fw" accept=".bin">
     </div>
     <p class="msg-error small" id="btUnsupported" hidden>Trình duyệt này không có Web Bluetooth. Hãy dùng Chrome hoặc Edge trên máy tính.</p>
-    <button id="ota" disabled>Nạp firmware qua BLE</button>
+    <button id="ota" disabled>Nạp firmware</button>
     <div id="otaProgressWrap" hidden style="margin-top:12px">
       <progress id="otaProg" value="0" max="1" aria-labelledby="otaText"></progress>
       <p class="small num" id="otaText" aria-live="polite"></p>
@@ -272,7 +274,7 @@
 
 <footer>
   <details>
-    <summary>Nhật ký kỹ thuật</summary>
+    <summary>Log</summary>
     <pre id="log"></pre>
   </details>
 </footer>
@@ -283,9 +285,11 @@ const REPORT_ID_CONFIG = 2, REPORT_LEN = 31;
 const CMD = { GET_CONFIG: 1, SET_CONFIG: 2, RESET_DEFAULT: 3, GET_STATUS: 4 };
 const ST = { OK: 0, BUSY: 1, ERROR: 2, NO_LINK: 3 };
 const ST_TEXT = ['OK', 'đang chờ', 'chuột báo lỗi (giá trị không hợp lệ hoặc ghi flash thất bại)', 'chuột không kết nối với dongle'];
-const BTN_FUNCS = ['Không làm gì', 'Chuột trái', 'Chuột phải', 'Chuột giữa', 'Back', 'Forward'];
-const BTN_NAMES = ['Nút trái', 'Nút phải', 'Nút giữa'];
+const BTN_FUNCS = ['Disabled', 'Left click', 'Right click', 'Middle click', 'Back', 'Forward'];
+const BTN_NAMES = ['Left button', 'Right button', 'Middle button'];
 const POLL_RATES = [125, 250, 500, 1000];
+// khớp USB_VID/USB_PID của dongle và CONFIG_BT_DIS_PNP_* của chuột
+const USB_VID = 0x2FE3, BLE_PID = 0x0DA8;
 const $ = id => document.getElementById(id);
 
 // struct mouse_config (packed, little endian)
@@ -448,13 +452,13 @@ function show(view) {
 function renderStatus(s) {
   const ble = s.mode === 1;
   const rows = [
-    ['Liên kết', `<span class="marker${s.link ? ' up' : ''}" aria-hidden="true"></span>${s.link ? 'Đã kết nối' : 'Mất kết nối'}`],
-    ['Chế độ', ble ? 'BLE' : '2.4G qua dongle'],
-    ['Pin', s.batt === 255 ? '<span class="muted">chưa đo</span>' : `${s.batt}<span class="unit">%</span>`],
+    ['Link', `<span class="marker${s.link ? ' up' : ''}" aria-hidden="true"></span>${s.link ? 'Đã kết nối' : 'Mất kết nối'}`],
+    ['Mode', ble ? 'Bluetooth LE' : '2.4 GHz (dongle)'],
+    ['Battery', s.batt === 255 ? '<span class="muted">chưa đo</span>' : `${s.batt}<span class="unit">%</span>`],
     // mất liên kết thì dongle vẫn giữ số cũ, không hiện để khỏi bị hiểu là số đo hiện tại
     ['RSSI', s.link && s.rssi ? `${s.rssi}<span class="unit">dBm</span>` : '<span class="muted">không có</span>'],
-    ['Truyền lại', ble ? '<span class="muted">chỉ 2.4G</span>' : s.link ? `${s.loss}<span class="unit">%</span>` : '<span class="muted">không có</span>'],
-    ['Kênh', ble ? '<span class="muted">chỉ 2.4G</span>' : `${2400 + s.ch}<span class="unit">MHz</span>`],
+    ['Retransmit', ble ? '<span class="muted">chỉ ở 2.4 GHz</span>' : s.link ? `${s.loss}<span class="unit">%</span>` : '<span class="muted">không có</span>'],
+    ['Channel', ble ? '<span class="muted">chỉ ở 2.4 GHz</span>' : `${2400 + s.ch}<span class="unit">MHz</span>`],
     ['Firmware', 'v' + s.fw],
   ];
   $('readouts').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
@@ -473,9 +477,9 @@ async function readStatus() {
 function renderForm(c) {
   $('dpiRows').innerHTML = c.dpi.map((v, i) => `
     <div class="dpi-row">
-      <label><input type="radio" name="dpiIdx" value="${i}" ${i === c.dpiIdx ? 'checked' : ''}> Mức ${i + 1}</label>
+      <label><input type="radio" name="dpiIdx" value="${i}" ${i === c.dpiIdx ? 'checked' : ''}> Stage ${i + 1}</label>
       <span><input type="number" class="dpi" min="50" max="26000" step="50" inputmode="numeric" value="${v}"
-        aria-label="DPI mức ${i + 1}" aria-describedby="dpiErr${i}"><span class="unit">CPI</span></span>
+        aria-label="DPI stage ${i + 1}" aria-describedby="dpiErr${i}"><span class="unit">DPI</span></span>
       <span class="field-error" id="dpiErr${i}"></span>
     </div>`).join('');
   $('pollSeg').innerHTML = POLL_RATES.map(r => `
@@ -492,8 +496,8 @@ function renderForm(c) {
   const ble = status?.mode === 1;
   for (const el of $('pollSeg').querySelectorAll('input')) el.disabled = ble;
   $('pollHint').textContent = ble
-    ? 'Ở BLE, tốc độ do máy tính quyết định qua khoảng kết nối, nên mục này chỉ dùng khi chạy 2.4G.'
-    : 'Số lần chuột gửi dữ liệu mỗi giây qua dongle.';
+    ? 'Ở Bluetooth LE, máy tính quyết định tốc độ qua connection interval, nên mục này chỉ dùng ở 2.4 GHz.'
+    : 'Số báo cáo chuột gửi mỗi giây qua dongle.';
   updateDirty();
 }
 
@@ -524,7 +528,7 @@ function updateDirty() {
   const dirty = c && JSON.stringify(c) !== JSON.stringify(deviceCfg);
   $('save').disabled = !dirty;
   $('revert').disabled = !!c && !dirty; // có thay đổi hoặc ô sai thì cho hoàn tác
-  $('dirty').textContent = !c ? 'Có ô chưa hợp lệ' : dirty ? 'Có thay đổi chưa lưu' : 'Khớp với cấu hình trên chuột';
+  $('dirty').textContent = !c ? 'Có ô chưa hợp lệ' : dirty ? 'Có thay đổi chưa lưu' : 'Khớp với settings trên chuột';
 }
 
 async function loadConfig() {
@@ -564,7 +568,7 @@ async function saveWith(cmd, payload, doneText) {
 async function openDevice(d) {
   dev = d;
   if (!dev.opened) await dev.open();
-  $('devName').textContent = dev.productName;
+  $('devName').textContent = dev.productName || (dev.productId === BLE_PID ? 'DATN Mouse (Bluetooth LE)' : 'Thiết bị HID');
   $('disconnect').hidden = false;
   log('Đã mở ' + dev.productName);
   await loadConfig();
@@ -619,7 +623,7 @@ async function runOta() {
     await smp.request(2, 0, 5, {}).catch(() => {});           // group OS, id RESET
   } catch (e) {
     text.innerHTML = '';
-    text.append(Object.assign(document.createElement('span'), { className: 'msg-error', textContent: 'Không nạp được: ' + e.message.replace(/\.$/, '') + '. Kiểm tra chuột đang ở chế độ BLE và ở gần máy, rồi bấm nạp lại.' }));
+    text.append(Object.assign(document.createElement('span'), { className: 'msg-error', textContent: 'Không nạp được: ' + e.message.replace(/\.$/, '') + '. Kiểm tra chuột đang ở chế độ Bluetooth LE và ở gần máy, rồi bấm nạp lại.' }));
     log('OTA lỗi: ' + e.message);
     smp?.gatt?.disconnect();
   } finally {
@@ -645,7 +649,8 @@ if (!('bluetooth' in navigator)) { $('btUnsupported').hidden = false; $('fw').di
 
 $('connect').onclick = async () => {
   try {
-    const [d] = await navigator.hid.requestDevice({ filters: [{ usagePage: 0xFF00, usage: 0x01 }] });
+    // lọc theo VID của firmware: không lẫn với collection vendor 0xFF00 của chuột hay touchpad khác
+    const [d] = await navigator.hid.requestDevice({ filters: [{ vendorId: USB_VID, usagePage: 0xFF00, usage: 0x01 }] });
     if (d) await openDevice(d);
   } catch (e) { log('Kết nối lỗi: ' + e.message); }
 };

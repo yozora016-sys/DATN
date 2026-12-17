@@ -10,12 +10,15 @@
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/adc.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/hwinfo.h> /* TEST-LOG */
+#include <zephyr/logging/log_ctrl.h> /* TEST-LOG: LOG_PANIC */
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/poweroff.h>
 #include <zephyr/sys/reboot.h>
 #include <zephyr/dfu/mcuboot.h>
 #include <zephyr/logging/log.h>
+#include <app_version.h>
 #include "app.h"
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
@@ -53,6 +56,10 @@ static const struct gpio_dt_spec enc[2] = {
 static const struct gpio_dt_spec led_r = GPIO_DT_SPEC_GET_BY_IDX(ZUSER, led_gpios, 0);
 static const struct gpio_dt_spec led_g = GPIO_DT_SPEC_GET_BY_IDX(ZUSER, led_gpios, 1);
 static const struct adc_dt_spec vbat = ADC_DT_SPEC_GET(ZUSER);
+#if DT_NODE_HAS_PROP(ZUSER, test_gpios)
+/* Chỉ có trên DK: giữ nút này thì con trỏ tự chạy vòng, để test link khi chưa nối PAW3395 */
+static const struct gpio_dt_spec test_btn = GPIO_DT_SPEC_GET(ZUSER, test_gpios);
+#endif
 
 K_SEM_DEFINE(wake_sem, 0, 1);
 static struct gpio_callback btn_cb, enc_cb;
@@ -126,6 +133,9 @@ static int gpio_setup(void)
 	}
 	err = err ?: gpio_pin_configure_dt(&led_r, GPIO_OUTPUT_INACTIVE);
 	err = err ?: gpio_pin_configure_dt(&led_g, GPIO_OUTPUT_INACTIVE);
+#if DT_NODE_HAS_PROP(ZUSER, test_gpios)
+	err = err ?: gpio_pin_configure_dt(&test_btn, GPIO_INPUT);
+#endif
 	if (err) {
 		return err;
 	}
@@ -183,6 +193,18 @@ static int link_send(const struct hid_mouse_report *r)
 	return link_mode == LINK_MODE_BLE ? ble_link_send_report(r) : esb_link_send_report(r);
 }
 
+/* Báo máy tính nhả hết nút trước khi khởi động lại / ngắt link (tổ hợp nút cũng là nút thật),
+ * nếu không máy tính giữ nguyên báo cáo cuối và coi các nút đó đang nhấn mãi */
+static void release_all(void)
+{
+	static const struct hid_mouse_report r0;
+
+	for (int i = 0; i < 20 && link_send(&r0) == -EBUSY; i++) {
+		k_msleep(5);
+	}
+	k_msleep(50); /* chờ BLE notify / ESB ACK đi xong */
+}
+
 /* Trả về true nếu tổ hợp đang giữ đủ lâu (mỗi lần nhấn chỉ kích hoạt một lần) */
 static bool combo(uint8_t phys, uint8_t mask, uint32_t hold_ms, int64_t now)
 {
@@ -205,9 +227,14 @@ static bool combo(uint8_t phys, uint8_t mask, uint32_t hold_ms, int64_t now)
 static void handle_combos(uint8_t phys, int64_t now)
 {
 	if (combo(phys, BTN_L | BTN_R | BTN_M, COMBO_MODE_MS, now)) {
+		LOG_INF("combo L+R+M: switch mode, reboot"); /* TEST-LOG */
+		release_all();
+		LOG_PANIC();                                /* TEST-LOG: xả log ra UART trước khi reboot */
 		config_save_mode(link_mode == LINK_MODE_ESB ? LINK_MODE_BLE : LINK_MODE_ESB);
 		sys_reboot(SYS_REBOOT_COLD);
 	} else if (combo(phys, BTN_R | BTN_M, COMBO_PAIR_MS, now)) {
+		LOG_INF("combo R+M: pair"); /* TEST-LOG */
+		release_all();
 		led_blink(5, 200);
 		if (link_mode == LINK_MODE_BLE) {
 			ble_link_pair();
@@ -223,6 +250,7 @@ static void handle_combos(uint8_t phys, int64_t now)
 		config_save_cfg();
 		atomic_set(&cfg_dirty, 1);
 		led_blink(cfg.dpi_idx + 1, 200);
+		LOG_INF("combo L+M: dpi preset %u = %u", cfg.dpi_idx, cfg.dpi[cfg.dpi_idx]); /* TEST-LOG */
 	}
 }
 
@@ -245,11 +273,21 @@ int main(void)
 		LOG_ERR("PAW3395 init failed");
 	}
 	if (lis_init()) {
-		LOG_ERR("LIS2DH12 init failed");
+		LOG_ERR("LIS2DUX12 init failed");
 	}
-	if (!boot_is_img_confirmed()) {
+	bool img_was_confirmed = boot_is_img_confirmed();
+
+	if (!img_was_confirmed) {
 		boot_write_img_confirmed(); /* ảnh OTA mới chạy được -> xác nhận, không rollback */
 	}
+	uint32_t cause = 0; /* TEST-LOG */
+
+	hwinfo_get_reset_cause(&cause);
+	hwinfo_clear_reset_cause();
+	LOG_INF("reset cause 0x%x%s%s%s", cause, (cause & RESET_SOFTWARE) ? " software" : "",
+		(cause & RESET_PIN) ? " pin" : "", (cause & RESET_POR) ? " power-on" : "");
+	LOG_INF("fw %s, image %s", APP_VERSION_STRING,
+		img_was_confirmed ? "confirmed" : "new, confirmed now");
 
 	if (link_mode == LINK_MODE_BLE) {
 		err = bt_enable(NULL);
@@ -277,6 +315,9 @@ int main(void)
 		if (atomic_cas(&cfg_dirty, 1, 0)) {
 			apply_config();
 			period_us = 1000000 / cfg.poll_hz;
+			LOG_INF("config applied: dpi %u (idx %u), poll %u Hz, map %u/%u/%u, debounce %u ms, lod %u", /* TEST-LOG */
+				cfg.dpi[cfg.dpi_idx], cfg.dpi_idx, cfg.poll_hz, cfg.btn_map[0], cfg.btn_map[1],
+				cfg.btn_map[2], cfg.debounce_ms, cfg.lod_mm);
 		}
 
 		if (paw_motion_pending() && paw_read_motion(&dx, &dy) == 0 && (dx || dy)) {
@@ -284,6 +325,18 @@ int main(void)
 			acc_y += dy;
 			last_activity = now;
 		}
+#if DT_NODE_HAS_PROP(ZUSER, test_gpios)
+		if (gpio_pin_get_dt(&test_btn) == 1) {
+			/* đi theo hình bát giác, đổi hướng mỗi 60 ms */
+			static const int8_t step[8][2] = {{4, 0},  {3, 3},   {0, 4},  {-3, 3},
+							  {-4, 0}, {-3, -3}, {0, -4}, {3, -3}};
+			const int8_t *s = step[(now / 60) % 8];
+
+			acc_x += s[0];
+			acc_y += s[1];
+			last_activity = now;
+		}
+#endif
 
 		/* chống dội: nhận trạng thái mới ngay, rồi khóa debounce_ms */
 		for (int i = 0; i < 3; i++) {
@@ -319,6 +372,9 @@ int main(void)
 				acc_x -= r.x;
 				acc_y -= r.y;
 				acc_w -= r.wheel;
+				if (hid_buttons != sent_buttons) { /* TEST-LOG */
+					LOG_INF("buttons phys 0x%x -> hid 0x%02x", phys, hid_buttons);
+				}
 				sent_buttons = hid_buttons;
 			}
 		}

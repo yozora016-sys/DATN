@@ -202,7 +202,8 @@ int esb_link_pair(void)
 	if (!ret) {
 		config_save_esb_addr(pair_addr);
 		paired = true;
-		LOG_INF("paired");
+		LOG_INF("paired, dongle addr %02x%02x%02x%02x/%02x", pair_addr[0], pair_addr[1], /* TEST-LOG */
+			pair_addr[2], pair_addr[3], pair_addr[4]);
 	}
 	paired = config_get_esb_addr(addr);
 	set_address(addr, addr[4]);
@@ -220,7 +221,7 @@ int esb_link_init(void)
 	c.mode = ESB_MODE_PTX;
 	c.event_handler = esb_event;
 	c.selective_auto_ack = true;
-	c.retransmit_delay = 250;
+	c.retransmit_delay = 500; /* esb.c bắt buộc >= 435 us (RETRANSMIT_DELAY_MIN) */
 	c.retransmit_count = 3;
 
 	paired = config_get_esb_addr(addr);
@@ -231,6 +232,9 @@ int esb_link_init(void)
 	}
 	if (!paired) {
 		LOG_WRN("not paired with a dongle");
+	} else { /* TEST-LOG */
+		LOG_INF("paired (from flash), dongle addr %02x%02x%02x%02x/%02x", addr[0], addr[1],
+			addr[2], addr[3], addr[4]);
 	}
 	return err;
 }

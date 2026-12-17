@@ -1,5 +1,5 @@
 /*
- * PAW3395 (cảm biến quang) và LIS2DH12 (gia tốc, chỉ dùng để đánh thức)
+ * PAW3395 (cảm biến quang) và LIS2DUX12 (gia tốc, chỉ dùng để đánh thức)
  * trên chung bus SPIM00, SPI mode 3.
  */
 #include <zephyr/drivers/gpio.h>
@@ -169,28 +169,33 @@ int paw_init(struct k_sem *sem)
 	return gpio_pin_interrupt_configure_dt(&paw_motion, GPIO_INT_EDGE_TO_ACTIVE);
 }
 
-/* ---------------- LIS2DH12 ---------------- */
-#define LIS_WHO_AM_I     0x0F
-#define LIS_WHO_AM_I_VAL 0x33
-#define LIS_CTRL_REG1    0x20
-#define LIS_CTRL_REG2    0x21
-#define LIS_CTRL_REG3    0x22
-#define LIS_CTRL_REG4    0x23
-#define LIS_CTRL_REG5    0x24
-#define LIS_REFERENCE    0x26
-#define LIS_INT1_CFG     0x30
-#define LIS_INT1_SRC     0x31
-#define LIS_INT1_THS     0x32
-#define LIS_INT1_DUR     0x33
+/* ---------------- LIS2DUX12 ----------------
+ * Thanh ghi theo datasheet LIS2DUX12 / hal_st lis2dux12_reg.h. SPI: bit 7 = 1 là đọc,
+ * tự tăng địa chỉ do CTRL1.IF_ADD_INC (mặc định bật).
+ */
+#define LIS_WHO_AM_I          0x0F
+#define LIS_WHO_AM_I_VAL      0x47
+#define LIS_CTRL1             0x10
+#define LIS_CTRL5             0x14
+#define LIS_INTERRUPT_CFG     0x17
+#define LIS_WAKE_UP_THS       0x1C
+#define LIS_WAKE_UP_DUR       0x1D
+#define LIS_MD1_CFG           0x1F
+#define LIS_ALL_INT_SRC       0x24
+#define LIS_EN_DEVICE_CONFIG  0x3E
 
-#define LIS_WAKE_THS 4 /* x16 mg ở thang ±2g, low-power */
+#define LIS_CTRL1_WAKE_XYZ    0x17 /* WU_X/Y/Z_EN | IF_ADD_INC */
+#define LIS_CTRL5_25HZ_ULP_2G 0x30 /* ODR 25 Hz ultra-low-power, ±2 g */
+#define LIS_INT_EN_LATCHED    0x03 /* INTERRUPTS_ENABLE | LIR (chốt tới khi đọc ALL_INT_SRC) */
+#define LIS_MD1_INT1_WU       0x20 /* wake-up -> INT1 */
+#define LIS_WAKE_THS          2    /* x31,25 mg (FS/64 ở ±2 g) ~ 62 mg */
 
-static const struct spi_dt_spec lis = SPI_DT_SPEC_GET(DT_NODELABEL(lis2dh12), SPI_OP);
-static const struct gpio_dt_spec lis_int1 = GPIO_DT_SPEC_GET(DT_NODELABEL(lis2dh12), irq_gpios);
+static const struct spi_dt_spec lis = SPI_DT_SPEC_GET(DT_NODELABEL(lis2dux12), SPI_OP);
+static const struct gpio_dt_spec lis_int1 = GPIO_DT_SPEC_GET(DT_NODELABEL(lis2dux12), irq_gpios);
 
 static int lis_write(uint8_t reg, uint8_t val)
 {
-	uint8_t tx[2] = {reg & 0x3F, val};
+	uint8_t tx[2] = {reg & 0x7F, val};
 	const struct spi_buf b = {.buf = tx, .len = 2};
 	const struct spi_buf_set s = {.buffers = &b, .count = 1};
 
@@ -219,15 +224,18 @@ int lis_init(void)
 		return -ENODEV;
 	}
 	gpio_pin_configure_dt(&lis_int1, GPIO_INPUT);
-	err = lis_read(LIS_WHO_AM_I, &id);
+	/* Cấp nguồn xong LIS2DUX12 nằm ở deep power-down, phải ghi SOFT_PD rồi chờ 25 ms (AN5909) */
+	err = lis_write(LIS_EN_DEVICE_CONFIG, 0x01);
+	k_msleep(25);
+	err = err ?: lis_read(LIS_WHO_AM_I, &id);
 	if (err || id != LIS_WHO_AM_I_VAL) {
-		LOG_ERR("LIS2DH12 not found (err %d id 0x%02x)", err, id);
+		LOG_ERR("LIS2DUX12 not found (err %d id 0x%02x)", err, id);
 		return err ?: -EIO;
 	}
-	/* Lúc thức không cần: tắt và xóa ngắt đã chốt từ lần ngủ trước */
-	err = lis_write(LIS_INT1_CFG, 0x00);
-	err = err ?: lis_write(LIS_CTRL_REG1, 0x00);
-	err = err ?: lis_read(LIS_INT1_SRC, &tmp);
+	/* Lúc thức không cần: tắt ngắt, về power-down, xóa ngắt đã chốt từ lần ngủ trước */
+	err = lis_write(LIS_INTERRUPT_CFG, 0x00);
+	err = err ?: lis_write(LIS_CTRL5, 0x00);
+	err = err ?: lis_read(LIS_ALL_INT_SRC, &tmp);
 	return err;
 }
 
@@ -236,17 +244,15 @@ int lis_arm_wake(void)
 	uint8_t tmp;
 	int err;
 
-	err = lis_write(LIS_CTRL_REG1, 0x2F);        /* 10 Hz, low-power, XYZ */
-	err = err ?: lis_write(LIS_CTRL_REG2, 0x01); /* high-pass cho INT1 (bỏ trọng lực) */
-	err = err ?: lis_write(LIS_CTRL_REG3, 0x40); /* IA1 -> INT1 */
-	err = err ?: lis_write(LIS_CTRL_REG4, 0x00); /* ±2 g */
-	err = err ?: lis_write(LIS_CTRL_REG5, 0x08); /* chốt INT1 */
-	err = err ?: lis_write(LIS_INT1_THS, LIS_WAKE_THS);
-	err = err ?: lis_write(LIS_INT1_DUR, 0x00);
-	k_msleep(150); /* chờ bộ lọc ổn định */
-	err = err ?: lis_read(LIS_REFERENCE, &tmp);
-	err = err ?: lis_write(LIS_INT1_CFG, 0x2A); /* XH | YH | ZH */
-	err = err ?: lis_read(LIS_INT1_SRC, &tmp);
+	/* Wake-up của LIS2DUX12 dùng bộ lọc slope (hiệu hai mẫu) nên trọng lực tự bị loại */
+	err = lis_write(LIS_CTRL1, LIS_CTRL1_WAKE_XYZ);
+	err = err ?: lis_write(LIS_WAKE_UP_THS, LIS_WAKE_THS);
+	err = err ?: lis_write(LIS_WAKE_UP_DUR, 0x00);
+	err = err ?: lis_write(LIS_MD1_CFG, LIS_MD1_INT1_WU);
+	err = err ?: lis_write(LIS_INTERRUPT_CFG, LIS_INT_EN_LATCHED);
+	err = err ?: lis_write(LIS_CTRL5, LIS_CTRL5_25HZ_ULP_2G);
+	k_msleep(100); /* bỏ qua vài mẫu đầu */
+	err = err ?: lis_read(LIS_ALL_INT_SRC, &tmp);
 	err = err ?: gpio_pin_interrupt_configure_dt(&lis_int1, GPIO_INT_LEVEL_ACTIVE);
 	return err;
 }

@@ -1,0 +1,67 @@
+/*
+ * Chạy firmware chuột trên nRF54L15 DK để test trước khi có mạch thật.
+ * File này thay cho app.overlay khi build với -b nrf54l15dk/nrf54l15/cpuapp.
+ *
+ * Nút DK:  BUTTON0 = TRÁI, BUTTON1 = PHẢI, BUTTON2 = GIỮA,
+ *          BUTTON3 = giữ để con trỏ tự chạy vòng (test khi chưa nối PAW3395)
+ * LED DK:  LED0 = "xanh" (2.4G), LED1 = "đỏ" (BLE)
+ * Log:     UART VCOM0 của DK, 115200
+ *
+ * Muốn câu dây cảm biến/encoder thật vào DK:
+ *   SPI SCK/MOSI/MISO  P2.01 / P2.02 / P2.04 (chung bus với flash MX25R64 trên DK)
+ *   PAW3395  CS P2.08, NRESET P2.06, MOTION P0.00
+ *   LIS2DUX12 CS P2.10, INT1 P0.02
+ *   Encoder  A P1.11, B P1.12 (chung chân C về GND, dùng pull-up trong chip)
+ * Không dùng CS P2.05 như mạch thật: trên DK chân đó là CS của flash MX25R64,
+ * lệnh của PAW3395 (0x06, 0xC7...) trùng lệnh WREN/chip erase của flash.
+ */
+
+/ {
+	zephyr,user {
+		btn-gpios = <&gpio1 13 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>,
+			    <&gpio1 9 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>,
+			    <&gpio1 8 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+		enc-gpios = <&gpio1 11 (GPIO_PULL_UP | GPIO_ACTIVE_HIGH)>,
+			    <&gpio1 12 (GPIO_PULL_UP | GPIO_ACTIVE_HIGH)>;
+		led-gpios = <&gpio1 10 GPIO_ACTIVE_HIGH>,
+			    <&gpio2 9 GPIO_ACTIVE_HIGH>;
+		test-gpios = <&gpio0 4 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+		io-channels = <&adc 0>;
+	};
+};
+
+&adc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1_4";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <NRF_SAADC_AIN0>;
+		zephyr,resolution = <12>;
+	};
+};
+
+/* CS0 giữ cho flash MX25R64 của DK, cảm biến dùng CS1/CS2 */
+&spi00 {
+	cs-gpios = <&gpio2 5 GPIO_ACTIVE_LOW>,
+		   <&gpio2 8 GPIO_ACTIVE_LOW>,
+		   <&gpio2 10 GPIO_ACTIVE_LOW>;
+
+	paw3395: paw3395@1 {
+		compatible = "datn,spi-dev";
+		reg = <1>;
+		spi-max-frequency = <4000000>;
+		irq-gpios = <&gpio0 0 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		reset-gpios = <&gpio2 6 GPIO_ACTIVE_LOW>;
+	};
+
+	lis2dux12: lis2dux12@2 {
+		compatible = "datn,spi-dev";
+		reg = <2>;
+		spi-max-frequency = <4000000>;
+		irq-gpios = <&gpio0 2 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
+	};
+};

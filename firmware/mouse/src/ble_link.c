@@ -44,6 +44,10 @@ static void adv_handler(struct k_work *work)
 
 static void connected(struct bt_conn *conn, uint8_t err)
 {
+	char a[BT_ADDR_LE_STR_LEN]; /* TEST-LOG */
+
+	bt_addr_le_to_str(bt_conn_get_dst(conn), a, sizeof(a));
+	LOG_INF("connected %s (err %u)", a, err); /* TEST-LOG */
 	if (err) {
 		return;
 	}
@@ -55,11 +59,24 @@ static void connected(struct bt_conn *conn, uint8_t err)
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
+	LOG_INF("disconnected (reason 0x%02x)", reason); /* TEST-LOG */
 	bt_hids_disconnected(&hids_obj, conn);
 	if (cur_conn == conn) {
 		bt_conn_unref(cur_conn);
 		cur_conn = NULL;
 	}
+}
+
+static void security_changed(struct bt_conn *conn, bt_security_t level, /* TEST-LOG */
+			     enum bt_security_err err)
+{
+	LOG_INF("security level %u (err %d), bonded %d", level, err,
+		bt_le_bond_exists(BT_ID_DEFAULT, bt_conn_get_dst(conn)));
+}
+
+static void count_bond(const struct bt_bond_info *info, void *user_data) /* TEST-LOG */
+{
+	(*(int *)user_data)++;
 }
 
 static void recycled(void)
@@ -71,6 +88,7 @@ BT_CONN_CB_DEFINE(conn_cb) = {
 	.connected = connected,
 	.disconnected = disconnected,
 	.recycled = recycled,
+	.security_changed = security_changed, /* TEST-LOG */
 };
 
 static void feat_handler(struct bt_hids_rep *rep, struct bt_conn *conn, bool write)
@@ -117,6 +135,7 @@ void ble_link_pair(void)
 		bt_conn_disconnect(cur_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 	}
 	bt_unpair(BT_ID_DEFAULT, NULL);
+	LOG_INF("bonds cleared, advertising for new host"); /* TEST-LOG */
 	k_work_submit(&adv_work);
 }
 
@@ -147,5 +166,9 @@ int ble_link_init(void)
 	}
 	k_work_init(&adv_work, adv_handler);
 	k_work_submit(&adv_work);
+	int bonds = 0; /* TEST-LOG */
+
+	bt_foreach_bond(BT_ID_DEFAULT, count_bond, &bonds);
+	LOG_INF("BLE advertising as \"%s\", bonded hosts %d", CONFIG_BT_DEVICE_NAME, bonds);
 	return 0;
 }

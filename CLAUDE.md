@@ -46,7 +46,7 @@ Chuột không dây gồm 2 board:
 ### 4. Nguồn và pin
 - Sạc qua USB-C (TP4056); LED đỏ báo đang sạc, LED xanh báo đầy (phần cứng tự xử lý)
 - Ngủ nhiều mức: PAW3395 tự hạ chế độ rest, MCU vào System OFF khi để lâu
-- Đánh thức bằng nút, MOTION của PAW3395, hoặc INT1 của LIS2DH12 khi xê dịch chuột; lúc ngủ sâu tắt hẳn PAW3395
+- Đánh thức bằng nút, MOTION của PAW3395, hoặc INT1 của LIS2DUX12 khi xê dịch chuột; lúc ngủ sâu tắt hẳn PAW3395
 
 ### 5. Độ tin cậy kết nối 2.4G
 - Truyền lại tự động khi mất gói (có sẵn trong ESB)
@@ -67,13 +67,13 @@ Chuột không dây gồm 2 board:
 | P1.00 / P1.01 | XL1 / XL2 | Thạch anh 32.768 kHz |
 | P1.05 / P1.06 | LED_R / LED_G | Active high, R 1k |
 | P1.07 | MOTION (PAW3395) | Ngắt và đánh thức |
-| P1.08 | INT1 (LIS2DH12) | Ngắt và đánh thức |
+| P1.08 | INT1 (LIS2DUX12) | Ngắt và đánh thức |
 | P1.10 / P1.11 | ENC_2 / ENC_1 | Encoder, pull-up 10k ngoài |
 | P1.12 / P1.13 / P1.14 | BTN_RIGHT / BTN_LEFT / BTN_MID | Active low, pull-up 10k + RC 100nF |
 | P2.00 | RESET (PAW3395 NRESET) | |
 | P2.01 / P2.02 / P2.04 | SPI SCK / MOSI / MISO | Bus SPIM00 dùng chung, MISO có pull-up 10k |
 | P2.05 | SPI CS | PAW3395 |
-| P2.10 | SPI CS1 | LIS2DH12 |
+| P2.10 | SPI CS1 | LIS2DUX12 |
 | SWDIO / SWDCLK / nRESET | J1 (JLINK-DEBUG) | |
 
 - Thạch anh 32 MHz ở XC1/XC2 không có tụ ngoài, phải đặt tụ tải trong devicetree.

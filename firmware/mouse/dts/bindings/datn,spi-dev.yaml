@@ -1,4 +1,4 @@
-description: Thiết bị SPI đọc thanh ghi trực tiếp trong app (PAW3395, LIS2DH12)
+description: Thiết bị SPI đọc thanh ghi trực tiếp trong app (PAW3395, LIS2DUX12)
 
 compatible: "datn,spi-dev"
 

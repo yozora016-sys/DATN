@@ -75,10 +75,18 @@ static void handle_packet(const struct esb_payload *p)
 	if (p->pipe == 1) {
 		if (p->data[0] == PKT_PAIR_REQ && k_uptime_get() < PAIR_WINDOW_MS) {
 			queue_pair_rsp();
+			LOG_INF("pair req from mouse -> reply addr %02x%02x%02x%02x/%02x", /* TEST-LOG */
+				my_base[0], my_base[1], my_base[2], my_base[3], my_prefix);
+		} else if (p->data[0] == PKT_PAIR_REQ) { /* TEST-LOG */
+			LOG_INF("pair req ignored (pair window closed)");
 		}
 		return;
 	}
 
+	if (!link_up()) { /* TEST-LOG */
+		LOG_INF("mouse link up on own addr (pipe 0), rssi -%u dBm, ch %u", p->rssi,
+			status.channel);
+	}
 	last_rx_ms = k_uptime_get();
 	status.rssi_dbm = -p->rssi;
 
@@ -107,6 +115,7 @@ static void handle_packet(const struct esb_payload *p)
 			key = k_spin_lock(&lock);
 			memcpy(cfg_rsp, &p->data[1], HID_CONFIG_REPORT_LEN);
 			k_spin_unlock(&lock, key);
+			LOG_INF("cfg rsp from mouse: cmd %u st %u", p->data[1], p->data[2]); /* TEST-LOG */
 		}
 		break;
 	case PKT_HOP:
@@ -237,6 +246,7 @@ static int hid_set_report(const struct device *dev, const uint8_t type, const ui
 	cfg_rsp[1] = CFG_ST_BUSY;
 	k_spin_unlock(&lock, key);
 
+	LOG_INF("cfg cmd %u from host -> %s", cmd[0], link_up() ? "mouse" : "NO_LINK"); /* TEST-LOG */
 	if (!link_up()) {
 		st = CFG_ST_NO_LINK;
 	} else {
@@ -274,7 +284,8 @@ static int usb_setup(void)
 	err = err ?: usbd_add_configuration(&usbd, USBD_SPEED_FS, &fs_config);
 	err = err ?: usbd_register_all_classes(&usbd, USBD_SPEED_FS, 1, NULL);
 	if (!err) {
-		usbd_device_set_code_triple(&usbd, USBD_SPEED_FS, 0, 0, 0);
+		/* composite HID + CDC ACM (log) dùng IAD -> lớp Miscellaneous */
+		usbd_device_set_code_triple(&usbd, USBD_SPEED_FS, USB_BCC_MISCELLANEOUS, 0x02, 0x01);
 	}
 	err = err ?: usbd_init(&usbd);
 	err = err ?: usbd_enable(&usbd);
@@ -308,7 +319,16 @@ int main(void)
 		my_base[3], my_prefix);
 
 	while (1) {
-		k_sem_take(&report_sem, K_FOREVER);
+		if (k_sem_take(&report_sem, K_MSEC(LINK_TIMEOUT_MS)) != 0) {
+			if (link_up() || !acc.buttons) {
+				continue;
+			}
+			/* mất link khi chuột đang giữ nút: nhả hết, nếu không máy tính giữ nút mãi */
+			key = k_spin_lock(&lock);
+			acc.buttons = 0;
+			k_spin_unlock(&lock, key);
+			LOG_INF("mouse link lost, release buttons"); /* TEST-LOG */
+		}
 
 		key = k_spin_lock(&lock);
 		r.buttons = acc.buttons;
